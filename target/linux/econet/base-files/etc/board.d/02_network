@@ -11,7 +11,9 @@ econet_setup_interfaces()
 	dasan,h660gm-a-generic|\
 	econet,en7528-generic|\
 	jiofiber,jcow407|\
-	jiofiber,jcow414)
+	jiofiber,jcow414|\
+	nokia,g1425-mb|\
+	nokia,g1425-mb-persistent)
 		ucidef_set_interface_lan "lan1 lan2 lan3 lan4"
 		;;
 	*)
