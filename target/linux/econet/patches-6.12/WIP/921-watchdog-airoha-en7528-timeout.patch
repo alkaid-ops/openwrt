@@ -1,0 +1,36 @@
+From: OpenWrt G-1425-MB port
+Subject: [PATCH] watchdog: airoha: clamp the initial timeout to the 32-bit timer
+
+The Airoha watchdog counts at half the SCU bus clock. On EN7528 the
+"airoha,en7523-scu" clock driver reports a bus clock of 500 or 540 MHz
+(drivers/clk/clk-en7523.c: bus_base[]), so wdt_freq is 250 or 270 MHz.
+The 32-bit WDT_TIMER_LOAD_VALUE can therefore represent at most
+
+    0xffffffff / (500e6 / 2) = 17.18 s   (500 MHz bus)
+    0xffffffff / (540e6 / 2) = 15.90 s   (540 MHz bus)
+
+The driver default heartbeat is 24 s and procd requests 30 s (falling
+back to the 24 s value reported by WDIOC_GETTIMEOUT after the first
+failure). Both are above max_timeout, so the watchdog core rejects
+WDIOC_SETTIMEOUT with -EINVAL before airoha_wdt_set_timeout() is called:
+
+    init: WDT failed to set timeout 30s: Invalid argument
+    procd: WDT failed to set timeout 24s: Invalid argument
+
+Clamp the initial timeout to max_timeout so watchdog_start() always
+programs a value that fits in the 32-bit register instead of silently
+wrapping the load value. The max_timeout calculation itself is unchanged,
+and userspace is still free to select any timeout inside the valid range.
+
+--- a/drivers/watchdog/airoha_wdt.c
++++ b/drivers/watchdog/airoha_wdt.c
+@@ -159,5 +159,9 @@ static int airoha_wdt_probe(struct platform_device *pdev)
+ 	/* Bus 300MHz, watchdog 150MHz, 28 seconds */
+ 	wdog_dev->max_timeout = FIELD_MAX(WDT_TIMER_VAL) / airoha_wdt->wdt_freq;
++	if (!wdog_dev->max_timeout)
++		wdog_dev->max_timeout = 1;
++	if (wdog_dev->timeout > wdog_dev->max_timeout)
++		wdog_dev->timeout = wdog_dev->max_timeout;
+ 	wdog_dev->parent = dev;
+ 
+ 	watchdog_set_drvdata(wdog_dev, airoha_wdt);

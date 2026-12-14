@@ -1,0 +1,16 @@
+From: OpenWrt G-1425-MB port
+Subject: [PATCH] watchdog: airoha: allow the EN7528/ECONET build
+
+The EN7528 uses the same Airoha watchdog block as EN7581, but ECONET
+is a MIPS target and the driver currently depends on ARCH_AIROHA. Extend
+the dependency so CONFIG_AIROHA_WATCHDOG can be selected for the G-1425-MB.
+
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -423,7 +423,7 @@ config AIROHA_WATCHDOG
+ 	tristate "Airoha EN7581 Watchdog"
+-	depends on ARCH_AIROHA || COMPILE_TEST
++	depends on ARCH_AIROHA || ECONET || COMPILE_TEST
+ 	select WATCHDOG_CORE
+ 	help
+ 	  Watchdog timer embedded into Airoha SoC. This will reboot your
