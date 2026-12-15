@@ -1,9 +1,10 @@
 # Nokia G-1425-MB 25.12 (kernel 6.12) port notes
 
-Branch: `g1425mb/openwrt-25.12-port` (WIP, pushed; not merged into g1425mb/openwrt-25.12)
+Branch: `g1425mb/openwrt-25.12-port2` (WIP, pushed; ff-only merged into `g1425mb/openwrt-25.12`)
 Base: OpenWrt `openwrt-25.12` `ca1f530f` (2026-12-14)
 Target: `econet/en7528`, device `nokia_g1425-mb-single-a`
 Kernel: 6.12.121
+Tag: `g1425mb-openwrt-25.12-prehw-20261216` (pre-hardware-verification)
 
 This tree was produced by porting the source-only device support from
 `openwrt-build` (`g1425mb/openwrt-main`, commit `9a676c77`) to 25.12.
@@ -92,13 +93,17 @@ New/applicable patches added:
 | `103-pinctrl-core-add-pinfunction-api.patch` | Backports the small 6.18 `pinmux_generic_add_pinfunction()` core helper. 6.12 already has `struct pinfunction`, `PINCTRL_PINFUNCTION` and the generic group/function radix trees; this adds the pinfunction registration variant and turns `pinmux_generic_add_function()` into a wrapper around it. The helper copies the static `struct pinfunction` into 6.12's existing embedded `struct function_desc`, so the rest of the 6.12 pinmux core is unchanged. |
 | `104-pinctrl-airoha-add-en7528-support.patch` | Adds the full upstream Airoha pinctrl driver state from the 6.18 tree: `drivers/pinctrl/airoha/{Kconfig,Makefile,airoha-common.h,pinctrl-airoha.c,pinctrl-en7528.c}`, plus the `drivers/pinctrl/{Kconfig,Makefile}` hooks. Only the shared core and EN7528 variant are included (no AN7563/AN7581/AN7583/EN7523). Three 6.12 API adaptations: embedded `desc->func` access, int-returning `gpio_chip.set` (void adapter), and `PIN_CONFIG_OUTPUT` instead of `PIN_CONFIG_LEVEL`. Matches `econet,en7528-pinctrl`. |
 | `920-watchdog-airoha-add-driver.patch` | Adds `drivers/watchdog/airoha_wdt.c` and Kconfig/Makefile entries, with the `ECONET` dependency extension. The imported driver already contains the initial-timeout clamp to `max_timeout` for the 500/540 MHz EN7528 SCU bus clock. Matches `airoha,en7581-wdt`, which the G-1425-MB DTS already uses. |
+| `041-pci-mediatek-add-en7528.patch` | EN7528 PCIe host support, now including the Gen2 retrain quirk. 6.12 already exports `pcie_retrain_link()` and the `rwsem_read` guard, so the 6.18 `MTK_PCIE_RETRAIN` path is backported instead of omitted. |
 
 Unapplied 6.18-only reference patches remain under
 `target/linux/econet/patches-6.12/WIP/`:
 
 - `030` (EN751221 PCIe DTS), `031-02` (EN751221 clk/reset),
-  `034`/`035`/`036` (mediatek PCIe/AN7583 quirks), `923`
-  (6.18 init warning). They are not needed for the EN7528 build.
+  `034`/`035`/`036` (mediatek PCIe/AN7583 quirks). They are not needed
+  for the EN7528 build.
+- There is no `923` rdinit patch: 6.12 `rest_init()` does not print the
+  `check access for rdinit=...` warning at all (the 6.18 text was added
+  later), so the 6.18 patch has no 6.12 equivalent/need.
 - The old incremental pinctrl patches (`042-05`, `043-01`, `043-02`,
   `044-*`, `045-*`, `102`) and the old watchdog patches (`920`,
   `921-watchdog-...`) were the 6.18 reference series; the final driver
@@ -180,25 +185,48 @@ bin/targets/econet/en7528/openwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs
   `g1425mb-*`, `en75xx-voip`, `g1425mb-gpon`, `g1425mb-gpon-onu`,
   `g1425mb-omci`, `mac80211` (backports 6.18.67), `mt76`
   (2026.03.19), `hostapd/wpad`, `nftables`, and LuCI.
-- `make world -j24` completed with `rc=0`; image generation and
-  checksums completed.
+- `make world -j24` completed with `rc=0` on 2026-12-16; log:
+  `/tmp/opencode/openwrt-25.12-world.log`.
+- The PCIe host controller is now actually built:
+  `CONFIG_PCIE_MEDIATEK=y`. The 6.18 Kconfig dependency is backported
+  to include `ECONET`, otherwise 6.12 `oldconfig` silently drops the
+  driver. `pcie-mediatek.o` contains the `mtk_pcie_retrain` path, the
+  strings `failed to retrain port` / `link retrained, speed %s`, and a
+  call relocation from `mtk_pcie_probe` to `pcie_retrain_link`;
+  `vmlinux`/`System.map` contain `pcie_retrain_link` (the static
+  `mtk_pcie_retrain` itself is inlined).
+- Pinctrl and watchdog remain built: `pinmux_generic_add_pinfunction`,
+  `airoha_pinctrl_probe`, `airoha_pinmux_set_mux` and
+  `airoha_wdt_probe` are in `System.map`; `CONFIG_PINCTRL_AIROHA`,
+  `CONFIG_PINCTRL_AIROHA_EN7528` and `CONFIG_AIROHA_WATCHDOG` are `y`.
 - The single-A image starts with `HDR3`, board string
   `3FE49218KJJJ02`; the UBI image is valid (`UBI#` magic).
-- Manifest contains the expected custom packages and **no**
-  `wifi_cal`/`DXS_*` blobs (they were not copied).
+- **This local build contains private per-unit blobs** (section 8):
+  `root-econet/lib/firmware/airoha-voice/` has `DXS_FW.bin` (20168
+  bytes) and `DXS_BBD_IBB12.bin` (498 bytes);
+  `root-econet/etc/wifi_cal/` has `2g.bin` (512 bytes) and `5g.bin`
+  (1536 bytes). The same paths/files are present in the squashfs
+  inside `squashfs-ubi.bin` and `squashfs-sysupgrade.bin`, and
+  `slot_a_install.bin` is the HDR3 kernel plus that same `ubi.bin`.
+  The manifest lists packages only. **Do not redistribute this image.**
 
-Final single-A artifacts (2026-12-15):
+Final single-A artifacts (2026-12-16, local private build):
 
 ```text
-kernel.bin          6b8b8b6fc35818ab97e9b0e94725bd8ae26cd67316aae4e728732b326a618953
-squashfs-slot_a_install.bin
-                    3a1782bcd4ba8f85a361aac023a674b428a9a5a882241a307c7885eb0ced2211
-squashfs-sysupgrade.bin
-                    93cb434f072a41e3f0c1ea5d7152641c58fda4e2de4810a4c47dedd617451f8c
-squashfs-ubi.bin    663bd1d9b3f4bcd76d6a5e8dc064507ca1e449cba3016415af48e7da8f960af0
+kernel.bin (3452145)
+  aa012c2350024d783bac53fdedd1793cdb38d318efdd81e0257e3e22f75b470d
+squashfs-slot_a_install.bin (10354688)
+  5f673577be52e6081806addb5b0f15dde2925251c4ad765da0c4075cee77bd4d
+squashfs-sysupgrade.bin (8376604)
+  190b98fd3a8f2ce53037f18db6ad8763d919129882553bbde392a7f00e669658
+squashfs-ubi.bin (6029312)
+  682b7136dd9b3a371e527e9463f29ee258fb56932e22f3070c5b81d89a07dc8a
+manifest (5106)
+  4687e1cecbcb5515599571389f8a414a0da706586cdc6102cfe058f5b615abeb
 ```
 
-No hardware testing was performed, and the image was not flashed.
+This image is marked **pre-hardware-verification**. No hardware testing
+was performed, and the image was not flashed.
 
 ## 7. Sandbox-only build overrides (not committed)
 
@@ -254,9 +282,11 @@ are missing. Do not distribute an image that contains the DXS blobs.
 2. **Watchdog**: `drivers/watchdog/airoha_wdt.c` is now built and the
    G-1425-MB DTS matches `airoha,en7581-wdt`. Runtime validation
    (procd timeout 15 s, reset behaviour) is still needed.
-3. **PCIe Gen2 retrain**: 6.12 lacks the helper used by the 6.18
-   retrain quirk. EN7528 PCIe is built and the PHY driver is present;
-   Gen2 retrain is intentionally omitted.
+3. **PCIe Gen2 retrain**: implemented and compile-verified on 6.12.
+   6.12 provides `pcie_retrain_link()`; `041` now also relaxes the
+   `PCIE_MEDIATEK` Kconfig dependency to `ECONET` so the host driver
+   is built. Runtime link speed (Gen1 vs Gen2) still needs hardware
+   validation.
 4. **Hardware validation**: boot from UART/RAM first, verify NAND BMT,
    Ethernet switch, PCIe WiFi, USB, GPIO LEDs/keys, PCM/voice and the
    watchdog reset, then the single-A slot install. The stock
