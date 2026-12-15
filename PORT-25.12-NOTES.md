@@ -50,8 +50,8 @@ tree.
 - `target/linux/econet/Makefile`: `SUBTARGETS:=en751221 en7528`,
   `KERNEL_PATCHVER:=6.12` unchanged.
 - `target/linux/econet/en7528/config-6.12`: adapted from
-  `config-6.18`; removed `CONFIG_PINCTRL_AIROHA*` and
-  `CONFIG_AIROHA_WATCHDOG` because those drivers are not ported yet.
+  `config-6.18`; enables `CONFIG_PINCTRL_AIROHA`,
+  `CONFIG_PINCTRL_AIROHA_EN7528` and `CONFIG_AIROHA_WATCHDOG`.
 - `target/linux/econet/image/Makefile`: 6.18 version, adding
   HDR3/HDR2/watchdog image builders and `BLOCKSIZE/PAGESIZE`.
 - `target/linux/econet/image/en751221.mk`: added `TRX_ENDIAN := be`
@@ -89,25 +89,21 @@ New/applicable patches added:
 | `915-usb-xhci-mtk-add-en7528-ltssm-quirk.patch` | xHCI timing quirk. |
 | `921-en75-bmt-reserve-percent.patch` | BMT reserve percent DT property. |
 | `922-phy-mediatek-ge-soc-allow-missing-gbe-led-pinctrl.patch` | Missing GBE LED pinctrl is not an error. |
+| `103-pinctrl-core-add-pinfunction-api.patch` | Backports the small 6.18 `pinmux_generic_add_pinfunction()` core helper. 6.12 already has `struct pinfunction`, `PINCTRL_PINFUNCTION` and the generic group/function radix trees; this adds the pinfunction registration variant and turns `pinmux_generic_add_function()` into a wrapper around it. The helper copies the static `struct pinfunction` into 6.12's existing embedded `struct function_desc`, so the rest of the 6.12 pinmux core is unchanged. |
+| `104-pinctrl-airoha-add-en7528-support.patch` | Adds the full upstream Airoha pinctrl driver state from the 6.18 tree: `drivers/pinctrl/airoha/{Kconfig,Makefile,airoha-common.h,pinctrl-airoha.c,pinctrl-en7528.c}`, plus the `drivers/pinctrl/{Kconfig,Makefile}` hooks. Only the shared core and EN7528 variant are included (no AN7563/AN7581/AN7583/EN7523). Three 6.12 API adaptations: embedded `desc->func` access, int-returning `gpio_chip.set` (void adapter), and `PIN_CONFIG_OUTPUT` instead of `PIN_CONFIG_LEVEL`. Matches `econet,en7528-pinctrl`. |
+| `920-watchdog-airoha-add-driver.patch` | Adds `drivers/watchdog/airoha_wdt.c` and Kconfig/Makefile entries, with the `ECONET` dependency extension. The imported driver already contains the initial-timeout clamp to `max_timeout` for the 500/540 MHz EN7528 SCU bus clock. Matches `airoha,en7581-wdt`, which the G-1425-MB DTS already uses. |
 
-Unapplied patches are kept under
+Unapplied 6.18-only reference patches remain under
 `target/linux/econet/patches-6.12/WIP/`:
 
-- **pinctrl Airoha series** (`042-05`, `043-01`, `043-02`,
-  `044-06..044-29`, `045-01`, `045-03`, `102`): 6.12 has no
-  `pinctrl-airoha` driver; the series depends on a newer
-  `pinmux_generic_add_pinfunction()` helper. Not ported.
-  Consequence: `pinctrl@1fbf0200` has no driver, so GPIO LEDs,
-  keys and PCM pinmux do not probe. Ethernet, PCIe, UART, USB,
-  NAND and the image still build.
-- **watchdog** (`920`, `921-watchdog-...`): 6.12 has no
-  `drivers/watchdog/airoha_wdt.c`; DTS watchdog node has no
-  driver. `procd` patch 001 is present but no hardware watchdog
-  is registered.
-- **other 6.18-only patches**: `030` (EN751221 PCIe DTS),
-  `031-02` (EN751221 clk/reset), `034`/`035`/`036`
-  (mediatek PCIe/AN7583 quirks), `923` (6.18 init warning).
-  They are not needed for the EN7528 build.
+- `030` (EN751221 PCIe DTS), `031-02` (EN751221 clk/reset),
+  `034`/`035`/`036` (mediatek PCIe/AN7583 quirks), `923`
+  (6.18 init warning). They are not needed for the EN7528 build.
+- The old incremental pinctrl patches (`042-05`, `043-01`, `043-02`,
+  `044-*`, `045-*`, `102`) and the old watchdog patches (`920`,
+  `921-watchdog-...`) were the 6.18 reference series; the final driver
+  state is now applied by `104` and `920`. They are kept under
+  `WIP/6.18-reference/` only as provenance and are not applied.
 
 ## 4. Package-side 6.12 fixes
 
@@ -173,16 +169,34 @@ bin/targets/econet/en7528/openwrt-econet-en7528-nokia_g1425-mb-single-a-squashfs
 
 - Kernel 6.12.121 compiled successfully; `vmlinux` and
   `arch/mips/boot/vmlinuz.bin` were produced.
+- `CONFIG_PINCTRL_AIROHA=y`, `CONFIG_PINCTRL_AIROHA_EN7528=y` and
+  `CONFIG_AIROHA_WATCHDOG=y` are present in the final kernel
+  `.config`. The linked `System.map` contains:
+  `pinmux_generic_add_pinfunction`, `airoha_pinctrl_probe`,
+  `airoha_pinmux_set_mux` and `airoha_wdt_probe`; the `vmlinux`
+  string table contains `pinctrl-airoha-en7528`,
+  `econet,en7528-pinctrl` and `airoha,en7581-wdt`.
 - All selected user-space and custom packages compiled, including
   `g1425mb-*`, `en75xx-voip`, `g1425mb-gpon`, `g1425mb-gpon-onu`,
   `g1425mb-omci`, `mac80211` (backports 6.18.67), `mt76`
   (2026.03.19), `hostapd/wpad`, `nftables`, and LuCI.
-- `make world` completed with `rc=0`; image generation/checksum
-  completed.
+- `make world -j24` completed with `rc=0`; image generation and
+  checksums completed.
 - The single-A image starts with `HDR3`, board string
   `3FE49218KJJJ02`; the UBI image is valid (`UBI#` magic).
-- Manifest (157 lines) contains the expected custom packages and
-  **no** `wifi_cal`/`DXS_*` blobs (they were not copied).
+- Manifest contains the expected custom packages and **no**
+  `wifi_cal`/`DXS_*` blobs (they were not copied).
+
+Final single-A artifacts (2026-12-15):
+
+```text
+kernel.bin          6b8b8b6fc35818ab97e9b0e94725bd8ae26cd67316aae4e728732b326a618953
+squashfs-slot_a_install.bin
+                    3a1782bcd4ba8f85a361aac023a674b428a9a5a882241a307c7885eb0ced2211
+squashfs-sysupgrade.bin
+                    93cb434f072a41e3f0c1ea5d7152641c58fda4e2de4810a4c47dedd617451f8c
+squashfs-ubi.bin    663bd1d9b3f4bcd76d6a5e8dc064507ca1e449cba3016415af48e7da8f960af0
+```
 
 No hardware testing was performed, and the image was not flashed.
 
@@ -232,20 +246,21 @@ are missing. Do not distribute an image that contains the DXS blobs.
 
 ## 9. Next steps / blockers
 
-1. **Pinctrl** is the main functional blocker: port the Airoha pinctrl
-   driver (or provide a minimal EN7528-only pinctrl) so GPIO LEDs,
-   buttons and PCM pinmux work. The 6.12 `pinmux_generic_*` API is
-   older; the 6.18 series cannot be applied verbatim.
-2. **Watchdog**: import `drivers/watchdog/airoha_wdt.c` and adapt
-   `920`/`921-watchdog` or provide a 6.12-specific EN7528 watchdog
-   driver. Until then, no hardware watchdog is registered.
+1. **Pinctrl**: the upstream 6.18 Airoha pinctrl driver (shared core +
+   EN7528 variant) is now built for 6.12, including the small
+   `pinmux_generic_add_pinfunction()` core backport. The remaining
+   work is runtime validation of GPIO LEDs/buttons, the GPIO IRQ
+   controller and PCM pinmux.
+2. **Watchdog**: `drivers/watchdog/airoha_wdt.c` is now built and the
+   G-1425-MB DTS matches `airoha,en7581-wdt`. Runtime validation
+   (procd timeout 15 s, reset behaviour) is still needed.
 3. **PCIe Gen2 retrain**: 6.12 lacks the helper used by the 6.18
    retrain quirk. EN7528 PCIe is built and the PHY driver is present;
    Gen2 retrain is intentionally omitted.
 4. **Hardware validation**: boot from UART/RAM first, verify NAND BMT,
-   Ethernet switch, PCIe WiFi, USB, then the single-A slot install.
-   The stock bootloader and flash layout have not been exercised from
-   this tree.
+   Ethernet switch, PCIe WiFi, USB, GPIO LEDs/keys, PCM/voice and the
+   watchdog reset, then the single-A slot install. The stock
+   bootloader and flash layout have not been exercised from this tree.
 5. **Sysupgrade**: `platform.sh` intentionally refuses running-slot
    sysupgrade for this board; use the documented slot-A install
    procedure.
