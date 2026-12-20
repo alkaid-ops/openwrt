@@ -183,6 +183,6 @@ define Device/nokia_g1425-mb-single-a
     kmod-g1425mb-gpon-rxmon g1425mb-gpon kmod-g1425mb-omci g1425mb-omci \
     g1425mb-gpon-onu \
     g1425mb-fxs g1425mb-dxs-firmware en75xx-fxs-bench-test \
-    g1425mb-leds g1425mb-defaults
+    g1425mb-leds
 endef
 TARGET_DEVICES += nokia_g1425-mb-single-a
