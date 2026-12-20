@@ -77,7 +77,7 @@ Signed-off-by: Ahmed Naseef <naseefkm@gmail.com>
 +obj-$(CONFIG_PINCTRL_AIROHA_EN7528)	+= pinctrl-en7528.o
 --- /dev/null
 +++ b/drivers/pinctrl/airoha/pinctrl-en7528.c
-@@ -0,0 +1,1204 @@
+@@ -0,0 +1,1252 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Author: Benjamin Larsson <benjamin.larsson@genexis.eu>
@@ -1231,6 +1231,53 @@ Signed-off-by: Ahmed Naseef <naseefkm@gmail.com>
 +	PINCTRL_CONF_DESC(49, REG_I2C_SDA_E4, SPI_MISO_CONF_MASK),
 +};
 +
++/*
++ * LAN LED pads power up muxed to the switch LED function.  When a GPIO
++ * is requested (for example by gpio-leds), clear the matching
++ * RG_GPIO_LANx_LEDy_MODE bit so the pad really is a GPIO.  Doing this
++ * from the gpio_request_enable callback avoids claiming the pad in a
++ * separate pinctrl state, which would conflict with the GPIO request.
++ */
++static int en7528_gpio_request_enable(struct pinctrl_dev *pctldev,
++				      struct pinctrl_gpio_range *range,
++				      unsigned int pin)
++{
++	struct airoha_pinctrl *pinctrl = pinctrl_dev_get_drvdata(pctldev);
++	u32 mask;
++
++	switch (pin) {
++	case 30:
++		mask = GPIO_LAN0_LED0_MODE_MASK;
++		break;
++	case 31:
++		mask = GPIO_LAN0_LED1_MODE_MASK;
++		break;
++	case 32:
++		mask = GPIO_LAN1_LED0_MODE_MASK;
++		break;
++	case 33:
++		mask = GPIO_LAN1_LED1_MODE_MASK;
++		break;
++	case 34:
++		mask = GPIO_LAN2_LED0_MODE_MASK;
++		break;
++	case 35:
++		mask = GPIO_LAN2_LED1_MODE_MASK;
++		break;
++	case 36:
++		mask = GPIO_LAN3_LED0_MODE_MASK;
++		break;
++	case 37:
++		mask = GPIO_LAN3_LED1_MODE_MASK;
++		break;
++	default:
++		return 0;
++	}
++
++	return regmap_update_bits(pinctrl->chip_scu, REG_PON_I2C_MODE,
++				  mask, 0);
++}
++
 +static const struct airoha_pinctrl_match_data pinctrl_match_data = {
 +	.chip_scu_compatible = "econet,en7528-chip-scu",
 +	.pinctrl_name = KBUILD_MODNAME,
@@ -1243,6 +1290,7 @@ Signed-off-by: Ahmed Naseef <naseefkm@gmail.com>
 +	.num_funcs = ARRAY_SIZE(pinctrl_funcs),
 +	/* only GPIO0-GPIO15 can raise an interrupt */
 +	.num_irq_pins = 16,
++	.gpio_request_enable = en7528_gpio_request_enable,
 +	.confs_info = {
 +		[AIROHA_PINCTRL_CONFS_PULLUP] = {
 +			.confs = pinctrl_pullup_conf,

@@ -1,0 +1,56 @@
+--- a/drivers/pinctrl/airoha/airoha-common.h
++++ b/drivers/pinctrl/airoha/airoha-common.h
+@@ -128,6 +128,10 @@
+ 	struct gpio_chip gpiochip;
+ 	struct airoha_gpiochip_regs *gpio_regs;
+ 	unsigned int num_irq_pins;
++
++	int (*gpio_request_enable)(struct pinctrl_dev *pctldev,
++				   struct pinctrl_gpio_range *range,
++				   unsigned int pin);
+ };
+ 
+ struct airoha_pinctrl_match_data {
+@@ -143,6 +147,9 @@
+ 	const struct airoha_pinctrl_confs_info confs_info[AIROHA_PINCTRL_CONFS_MAX];
+ 	/* number of GPIOs wired to the interrupt controller */
+ 	const unsigned int num_irq_pins;
++	int (*gpio_request_enable)(struct pinctrl_dev *pctldev,
++				   struct pinctrl_gpio_range *range,
++				   unsigned int pin);
+ };
+ 
+ int airoha_pinctrl_probe(struct platform_device *pdev);
+--- a/drivers/pinctrl/airoha/pinctrl-airoha.c
++++ b/drivers/pinctrl/airoha/pinctrl-airoha.c
+@@ -469,10 +469,22 @@
+ 	return airoha_gpio_set_direction(&pinctrl->gpiochip, pin, input);
+ }
+ 
++static int airoha_pinmux_gpio_request_enable(struct pinctrl_dev *pctrl_dev,
++					     struct pinctrl_gpio_range *range,
++					     unsigned int pin)
++{
++	struct airoha_pinctrl *pinctrl = pinctrl_dev_get_drvdata(pctrl_dev);
++
++	if (pinctrl->gpio_request_enable)
++		return pinctrl->gpio_request_enable(pctrl_dev, range, pin);
++	return 0;
++}
++
+ static const struct pinmux_ops airoha_pmxops = {
+ 	.get_functions_count = pinmux_generic_get_function_count,
+ 	.get_function_name = pinmux_generic_get_function_name,
+ 	.get_function_groups = pinmux_generic_get_function_groups,
++	.gpio_request_enable = airoha_pinmux_gpio_request_enable,
+ 	.gpio_set_direction = airoha_pinmux_set_direction,
+ 	.set_mux = airoha_pinmux_set_mux,
+ 	.strict = true,
+@@ -874,6 +886,7 @@
+ 	pinctrl->funcs = data->funcs;
+ 	pinctrl->confs_info = data->confs_info;
+ 	pinctrl->num_irq_pins = data->num_irq_pins;
++	pinctrl->gpio_request_enable = data->gpio_request_enable;
+ 
+ 	err = pinctrl_enable(pinctrl->ctrl);
+ 	if (err)
